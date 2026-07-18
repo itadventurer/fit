@@ -4,7 +4,7 @@ import { OBSIDIAN_ALWAYS_EXCLUDED, OBSIDIAN_NEEDS_MERGE } from "@/fit";
 import { App, PluginSettingTab, Setting, TextComponent } from "obsidian";
 import { setEqual } from "./utils";
 import { GitHubOwnerSuggest, GitHubRepoSuggest, ObsidianPathSuggest } from "./util/obsidianHelpers";
-import { VaultError } from "./vault";
+import { RemoteProvider, VaultError } from "./vault";
 import { fitLogger } from "./logger";
 import FitNotice from "./fitNotice";
 import * as Encryption from "./encryption";
@@ -27,7 +27,8 @@ const KNOWN_OBSIDIAN_FILES: { label: string; path: string }[] = [
  * Settings UI for Fit plugin.
  *
  * Sections:
- * - GitHub authentication (PAT token)
+ * - Remote provider selection (GitHub / GitLab, with optional GitLab base URL)
+ * - Authentication (PAT token)
  * - Repository configuration (owner/repo/branch)
  * - Local settings (file exclusions, ignored files)
  * - Debug logging toggle
@@ -79,7 +80,7 @@ export default class FitSettingTab extends PluginSettingTab {
 
 		if (this.ownerInputComponent) {
 			this.ownerInputComponent.setPlaceholder(
-				isAuthenticated ? 'owner-username' : 'Authenticate above to auto-fill'
+				isAuthenticated ? this.providerUi().ownerPlaceholder : 'Authenticate above to auto-fill'
 			);
 		}
 		if (this.repoInputComponent) {
@@ -189,10 +190,49 @@ export default class FitSettingTab extends PluginSettingTab {
 		}, 500);
 	};
 
+	/**
+	 * Provider-specific UI strings, links and the web URL builder. Keeps GitHub- vs
+	 * GitLab-specific labels/URLs in one place so the rest of the settings UI stays generic.
+	 */
+	private providerUi() {
+		const s = this.plugin.settings;
+		if (s.provider === "gitlab") {
+			const base = s.gitlabBaseUrl.replace(/\/+$/, "");
+			return {
+				name: "GitLab",
+				icon: "gitlab",
+				signupUrl: `${base}/users/sign_up`,
+				signupTooltip: "Sign up on your GitLab instance",
+				tokenLabel: "GitLab personal access token",
+				tokenDesc: 'Create a token with the "api" scope. Recommended: adjust expiration.',
+				tokenCreateUrl: `${base}/-/user_settings/personal_access_tokens?name=Obsidian%20FIT&scopes=api`,
+				newRepoUrl: `${base}/projects/new`,
+				loggedInHint: "Make sure you are logged in to your GitLab instance in your browser.",
+				ownerLabel: "The GitLab namespace (user or group) that owns the project.",
+				ownerPlaceholder: "namespace",
+				webUrl: (owner: string, repo: string, branch: string) => `${base}/${owner}/${repo}/-/tree/${branch}`,
+			};
+		}
+		return {
+			name: "GitHub",
+			icon: "github",
+			signupUrl: "https://github.com/signup",
+			signupTooltip: "Sign up on github.com",
+			tokenLabel: "Github personal access token",
+			tokenDesc: 'Make sure Permissions has Contents: "Read and write". Recommended: Limit to selected repository, adjust expiration.',
+			tokenCreateUrl: "https://github.com/settings/personal-access-tokens/new?name=Obsidian%20FIT&description=Obsidian%20FIT%20plugin&contents=write",
+			newRepoUrl: "https://github.com/new",
+			loggedInHint: "Make sure you are logged in to github on your browser.",
+			ownerLabel: "The GitHub username or organization that owns the repository.",
+			ownerPlaceholder: "owner-username",
+			webUrl: (owner: string, repo: string, branch: string) => `https://github.com/${owner}/${repo}/tree/${branch}`,
+		};
+	}
+
 	getLatestLink = (): string => {
 		const {owner: owner, repo, branch} = this.plugin.settings;
 		if (owner.length > 0 && repo.length > 0 && branch.length > 0) {
-			return `https://github.com/${owner}/${repo}/tree/${branch}`;
+			return this.providerUi().webUrl(owner, repo, branch);
 		}
 		return "";
 	};
@@ -278,10 +318,45 @@ export default class FitSettingTab extends PluginSettingTab {
 		}
 	};
 
+	remoteProviderBlock = () => {
+		const {containerEl} = this;
+		new Setting(containerEl).setHeading().setName("Remote");
+
+		new Setting(containerEl)
+			.setName("Provider")
+			.setDesc("Git host to sync your vault with.")
+			.addDropdown(dropdown => dropdown
+				.addOption("github", "GitHub")
+				.addOption("gitlab", "GitLab")
+				.setValue(this.plugin.settings.provider)
+				.onChange(async (value) => {
+					this.plugin.settings.provider = value as RemoteProvider;
+					this.clearAuthState();
+					await this.plugin.saveSettings();
+					// Re-render so provider-specific labels/links and the base-URL field update.
+					this.display();
+				}));
+
+		if (this.plugin.settings.provider === "gitlab") {
+			new Setting(containerEl)
+				.setName("GitLab URL")
+				.setDesc("Base URL of your GitLab instance. Use your own host for self-hosted GitLab.")
+				.addText(text => text
+					.setPlaceholder("https://gitlab.com")
+					.setValue(this.plugin.settings.gitlabBaseUrl)
+					.onChange(async (value) => {
+						this.plugin.settings.gitlabBaseUrl = value.trim();
+						this.clearAuthState();
+						this.debouncedSaveSettings();
+					}));
+		}
+	};
+
 	githubUserInfoBlock = () => {
 		const {containerEl} = this;
+		const pc = this.providerUi();
 		new Setting(containerEl).setHeading()
-			.setName("GitHub user info")
+			.setName(`${pc.name} user info`)
 			.addButton(button => {
 				this.authenticateButtonComponent = button;
 				button
@@ -294,12 +369,12 @@ export default class FitSettingTab extends PluginSettingTab {
 					});
 			});
 		this.authUserSetting = new Setting(containerEl)
-			.setDesc("Input your personal access token below to get authenticated. Create a GitHub account here if you don't have one yet.")
+			.setDesc(`Input your personal access token below to get authenticated. Create a ${pc.name} account here if you don't have one yet.`)
 			.addExtraButton(button=>button
-				.setIcon('github')
-				.setTooltip("Sign up on github.com")
+				.setIcon(pc.icon)
+				.setTooltip(pc.signupTooltip)
 				.onClick(async ()=>{
-					window.open("https://github.com/signup", "_blank");
+					window.open(pc.signupUrl, "_blank");
 				}));
 		this.authUserSetting.nameEl.addClass('fit-avatar-container');
 		this.authUserAvatar = this.authUserSetting.nameEl.createDiv({cls: 'fit-avatar-container empty'});
@@ -321,10 +396,10 @@ export default class FitSettingTab extends PluginSettingTab {
 		this.authUserSetting.controlEl.addClass('fit-avatar-display-text');
 
 		this.patSetting = new Setting(containerEl)
-			.setName('Github personal access token')
-			.setDesc('Make sure Permissions has Contents: "Read and write". Recommended: Limit to selected repository, adjust expiration.')
+			.setName(pc.tokenLabel)
+			.setDesc(pc.tokenDesc)
 			.addText(text => text
-				.setPlaceholder('GitHub personal access token')
+				.setPlaceholder(pc.tokenLabel)
 				.setValue(this.plugin.settings.pat)
 				.onChange(async (value) => {
 					const hadPat = !!this.plugin.settings.pat;
@@ -358,14 +433,13 @@ export default class FitSettingTab extends PluginSettingTab {
 				.setIcon('external-link')
 				.setTooltip("Create a token")
 				.onClick(async ()=>{
-					window.open(
-						"https://github.com/settings/personal-access-tokens/new?name=Obsidian%20FIT&description=Obsidian%20FIT%20plugin&contents=write",
-						'_blank');
+					window.open(pc.tokenCreateUrl, '_blank');
 				}));
 	};
 
 	repoInfoBlock = async () => {
 		const {containerEl} = this;
+		const pc = this.providerUi();
 		const isAuthenticated = !!this.plugin.remoteConnection;
 		new Setting(containerEl).setHeading().setName("Repository info")
 			.setDesc(isAuthenticated
@@ -383,25 +457,25 @@ export default class FitSettingTab extends PluginSettingTab {
 			});
 
 		new Setting(containerEl)
-			.setDesc("Make sure you are logged in to github on your browser.")
+			.setDesc(pc.loggedInHint)
 			.addExtraButton(button => button
-				.setIcon('github')
+				.setIcon(pc.icon)
 				.setTooltip("Create a new repository")
 				.onClick(() => {
-					window.open(`https://github.com/new`, '_blank');
+					window.open(pc.newRepoUrl, '_blank');
 				}));
 
 		// Repository owner combo box (supports both dropdown suggestions and freeform text)
 		this.ownerSetting = new Setting(containerEl)
 			.setName('Repository owner')
 			.setDesc(isAuthenticated
-				? 'The GitHub username or organization that owns the repository. Select from suggestions or type a custom value.'
+				? `${pc.ownerLabel} Select from suggestions or type a custom value.`
 				: 'Type a custom value, or authenticate above to see suggestions.');
 
 		// Create AbstractInputSuggest for owner suggestions (better mobile UX than datalist)
 		this.ownerSetting.addText(text => {
 			this.ownerInputComponent = text;
-			text.setPlaceholder(isAuthenticated ? 'owner-username' : 'Authenticate above to auto-fill')
+			text.setPlaceholder(isAuthenticated ? pc.ownerPlaceholder : 'Authenticate above to auto-fill')
 				.setValue(this.plugin.settings.owner)
 				.onChange(async (value) => {
 					const ownerChanged = value !== this.plugin.settings.owner;
@@ -500,11 +574,11 @@ export default class FitSettingTab extends PluginSettingTab {
 
 		this.repoLink = this.getLatestLink();
 		const linkDisplay = new Setting(containerEl)
-			.setName("View your vault on GitHub")
+			.setName(`View your vault on ${pc.name}`)
 			.setDesc(this.repoLink)
 			.addExtraButton(button => button
 				.setDisabled(this.repoLink.length === 0)
-				.setTooltip("Open on GitHub")
+				.setTooltip(`Open on ${pc.name}`)
 				.setIcon('external-link')
 				.onClick(() => {
 					console.log(`opening ${this.repoLink}`);
@@ -833,7 +907,7 @@ export default class FitSettingTab extends PluginSettingTab {
 				if (full === ownDataPath) {
 					statusEl.empty();
 					statusEl.className = 'fit-obsidian-path-status error';
-					statusEl.createSpan({ text: 'Contains your GitHub token — syncing requires field-level exclusion not yet available (' });
+					statusEl.createSpan({ text: 'Contains your access token — syncing requires field-level exclusion not yet available (' });
 					statusEl.createEl('a', { text: 'issue #67', href: 'https://github.com/joshuakto/fit/issues/67' });
 					statusEl.createSpan({ text: ')' });
 					return false;
@@ -1236,6 +1310,7 @@ export default class FitSettingTab extends PluginSettingTab {
 
 		containerEl.empty();
 
+		this.remoteProviderBlock();
 		this.githubUserInfoBlock();
 		this.repoInfoBlock();
 		this.localConfigBlock();
