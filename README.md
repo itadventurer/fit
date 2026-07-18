@@ -11,6 +11,7 @@ This project is a community collaboration. If you'd like to contribute please ch
 
 ## Features
 - **Universally supported**: sync your vault across multiple devices, supports both mobile and desktop
+- **GitHub or GitLab**: pick your provider in settings, including self-hosted GitLab instances (custom URL)
 - Auto sync is now available 🎉
 - One-click to sync your vault
 - Conflict resolution: Stores conflicting changes from remote in the local _fit folder so you can resolve conflicts after sync
@@ -34,9 +35,12 @@ This project is a community collaboration. If you'd like to contribute please ch
 
 
 ## Setup
-1. Create a personal access token with read/write access to the repo for your vault (refer to [Github: creating a personal access token](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens#creating-a-fine-grained-personal-access-token)). For fine-grained tokens, the only required permission is **Contents: Read and Write** under Repository permissions. For classic tokens, the `repo` scope covers this (though it grants broader access than strictly needed).
-2. Once the personal access token is filled in, you can authenticate the user. The GitHub username, list of repositories, and branches will auto-populate.
-3. Select a repo and branch and you are ready to sync.
+1. In settings, choose your provider (**GitHub** or **GitLab**). For GitLab, set the instance URL (default `https://gitlab.com`, or your self-hosted host).
+2. Create a personal access token with read/write access to the repo for your vault.
+   - **GitHub**: refer to [Github: creating a personal access token](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens#creating-a-fine-grained-personal-access-token). For fine-grained tokens, the only required permission is **Contents: Read and Write** under Repository permissions. For classic tokens, the `repo` scope covers this (though it grants broader access than strictly needed).
+   - **GitLab**: create a token with the `api` scope (namespace maps to the repository owner, project to the repository name).
+3. Once the personal access token is filled in, you can authenticate the user. The username, list of repositories, and branches will auto-populate.
+4. Select a repo and branch and you are ready to sync.
 <img width="1100" alt="Screenshot of FIT settings for tokens and repos" src="https://github.com/joshuakto/fit/assets/34743132/3ab3665a-5a78-468c-a936-fcf5fd2a8774">
 
 NOTE: For security, it's recommended to limit the token scope to only the necessary repository for your vault and avoid sharing your entire plugin settings file that contains this token.

@@ -4,7 +4,7 @@ High-level system design for the FIT (File gIT) Obsidian plugin.
 
 ## System Overview
 
-FIT enables bidirectional sync between Obsidian vaults and remote git repositories (currently GitHub) with conflict resolution and cross-platform support.
+FIT enables bidirectional sync between Obsidian vaults and remote git repositories (GitHub or GitLab, including self-hosted GitLab) with conflict resolution and cross-platform support.
 
 ```mermaid
 graph TB
@@ -32,12 +32,14 @@ graph TB
 ### Vault Abstractions (IVault)
 **Purpose**: Abstract file operations (read/write) for different storage backends
 
-A "vault" represents a complete collection of synced files, whether stored locally (Obsidian vault) or remotely (GitHub repository).
+A "vault" represents a complete collection of synced files, whether stored locally (Obsidian vault) or remotely (GitHub or GitLab repository).
 
 - **IVault Interface**: Common interface for vault operations
   - **Read operations**: `readFromSource()`, `readFileContent(path)`
   - **Write operations**: `applyChanges(filesToWrite, filesToDelete)` - batch operations
   - **Metadata**: `shouldTrackState(path)` - filter paths during sync
+
+- **RemoteVault Interface** (`src/vault.ts`): remote-only extension of IVault used by the sync engine regardless of provider — adds `clear()`, an `ignoreCache` flag on `readFromSource()`, and owner/repo/branch accessors.
 
 - **💾 LocalVault**: Obsidian vault implementation
   - Computes SHA-1 hashes from vault files
@@ -49,6 +51,11 @@ A "vault" represents a complete collection of synced files, whether stored local
   - Owns remote state
   - Creates commits via `applyChanges()` (creates blobs, builds trees, creates commits, updates refs)
   - Handles empty repository case
+
+- **☁️ RemoteGitLabVault**: GitLab repository implementation
+  - Fetches remote tree state via the GitLab REST API (`/repository/tree`)
+  - Writes all changes in one commit via GitLab's `POST /repository/commits` (create/update/delete actions)
+  - Derives new blob SHAs locally (GitLab returns no per-file SHAs on commit); a GitLab tree entry's `id` is the git blob SHA, identical to the local and GitHub SHA
 
 ### SHA Algorithms and Change Detection
 
@@ -82,7 +89,7 @@ Both local and remote caches use the canonical Git blob SHA format: `SHA1("blob 
 ### Sync Engine (fitSync.ts, fit.ts)
 **Purpose**: Core synchronization logic
 - **Fit**: Coordinator between vaults with clean abstractions
-  - Owns 💾 LocalVault and ☁️ RemoteVault instances (currently RemoteGitHubVault)
+  - Owns 💾 LocalVault and ☁️ RemoteVault instances (RemoteGitHubVault or RemoteGitLabVault, selected by provider)
   - Provides `getLocalChanges()` / `getRemoteChanges()` abstractions
   - Implements sync policy via `shouldSyncPath()` (ignores paths like 📁 `_fit/` and `.obsidian/`)
   - Detects clashes between local and remote changes via `getClashedChanges()`
@@ -94,10 +101,15 @@ Both local and remote caches use the canonical Git blob SHA format: `SHA1("blob 
   - Handles both sync and push-only operations
 
 **Remote Backend Integration**:
-- Current implementation: GitHub backend with two components:
-  - `GitHubConnection`: PAT-based operations (authentication, repo/branch discovery) for settings UI
-  - `RemoteGitHubVault`: Repository-specific sync operations using `@octokit/core` with automatic retry handling
-- Architecture supports adding GitLab/Gitea backends via IVault interface (would require corresponding connection classes)
+
+Each provider supplies two classes behind provider-agnostic interfaces:
+- `RemoteConnection` (`src/remotes/remoteConnection.ts`): PAT-based authentication and repo/branch discovery for the settings UI.
+- `RemoteVault` (`src/vault.ts`): repository-specific sync read/write operations.
+
+`src/remotes/remoteFactory.ts` maps `settings.provider` to the concrete pair; `FitPlugin` and `Fit` only depend on the interfaces. Settings persisted before multi-provider support (no `provider` field) resolve to GitHub.
+
+- **GitHub**: `GitHubConnection` + `RemoteGitHubVault`, using `@octokit/core` with automatic retry handling. Writes go through the git data API (blob → tree → commit → ref).
+- **GitLab**: `GitLabConnection` + `RemoteGitLabVault`, using the REST API (`/api/v4`) via an injectable HTTP client that defaults to Obsidian's `requestUrl` (bypasses CORS on desktop and mobile; important for self-hosted instances). Writes use the single `POST /repository/commits` actions endpoint. Reads send `If-None-Match`/`Cache-Control` headers to avoid stale read-after-write responses.
 
 ### Support Systems
 - **FitLogger**: Cross-platform diagnostic logging (enabled by default, writes to `.obsidian/plugins/fit/debug.log`)
@@ -158,8 +170,9 @@ sequenceDiagram
 ```
 .obsidian/plugins/fit/data.json (plain text):
 ├── settings
-│   ├── 🔒 pat (GitHub Personal Access Token)
-│   ├── owner, repo, branch
+│   ├── provider ("github" | "gitlab"), gitlabBaseUrl
+│   ├── 🔒 pat (Personal Access Token)
+│   ├── owner, repo, branch (GitLab: owner = namespace, repo = project)
 │   ├── deviceName, avatarUrl
 │   ├── autoSync preferences
 │   └── notification settings
@@ -188,7 +201,7 @@ Obsidian Vault:
 ## 🔒 Security Model
 
 ### Data Protection
-- **Credentials**: GitHub PAT stored in 📦 plugin data (currently in plain text)
+- **Credentials**: provider PAT (GitHub or GitLab) stored in 📦 plugin data (currently in plain text)
 - **API Security**: All remote API calls use HTTPS with proper authentication
 - **Local Storage**: No sensitive data in logs or temporary files
 
@@ -211,35 +224,16 @@ Obsidian Vault:
 ## Extension Points
 
 ### Adding Sync Backends
-Implement the `IVault` interface to support additional remote backends:
+A remote provider is added by implementing two interfaces and registering them in the factory:
 
-```typescript
-interface IVault {
-    // Read operations
-    readFromSource(): Promise<VaultReadResult>;
-    readFileContent(path: string): Promise<FileContent>;
-
-    // Write operations
-    applyChanges(
-        filesToWrite: Array<{path: string, content: FileContent}>,
-        filesToDelete: Array<string>
-    ): Promise<FileOpRecord[]>;
-
-    // Metadata
-    shouldTrackState(path: string): boolean;
-}
-```
-
-**Example**: Create `RemoteGitLabVault` by:
-1. Implement `IVault` interface
-2. Use GitLab API to fetch repository tree in `readFromSource()`
-3. Compute SHA hashes from GitLab blobs
-4. Handle GitLab-specific path filtering in `shouldTrackState()`
-5. Implement commit operations in `applyChanges()`
+1. `RemoteConnection` (`src/remotes/remoteConnection.ts`) — authentication and owner/repo/branch discovery for the settings UI.
+2. `RemoteVault` (`src/vault.ts`) — `readFromSource()`, `readFileContent()`, `applyChanges()`, `clear()`, and `shouldTrackState()`, computing canonical git blob SHAs so local/remote state stays comparable.
+3. Add the provider to `RemoteProvider`, wire construction in `src/remotes/remoteFactory.ts`, and add the provider-specific labels/links in `FitSettingTab.providerUi()`.
 
 **Current implementations**:
 - `LocalVault`: Obsidian vault
 - `RemoteGitHubVault`: GitHub repositories
+- `RemoteGitLabVault`: GitLab repositories (including self-hosted)
 
 ### Custom Conflict Resolution
 Extend `FitSync` class to implement custom conflict resolution strategies:
