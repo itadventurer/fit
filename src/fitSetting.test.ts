@@ -94,7 +94,7 @@ describe('FitSettingTab - GitHub settings', () => {
 
 	it('should have Authenticate button disabled when PAT is missing', async () => {
 		const fakePlugin: any = {
-			githubConnection: null,
+			remoteConnection: null,
 			settings: { ...EMPTY_SETTINGS, pat: '' },
 			saveSettings: async () => {},
 			fit: {
@@ -128,13 +128,13 @@ describe('FitSettingTab - GitHub settings', () => {
 		};
 
 		const fakePlugin: any = {
-			githubConnection: null,
+			remoteConnection: null,
 			lastGithubConnectionPat: null,
 			settings: { ...EMPTY_SETTINGS, pat: '' },
 			saveSettings: async () => {
 				// Simulate main.ts saveSettings creating GitHubConnection
 				if (fakePlugin.settings.pat && fakePlugin.settings.pat !== fakePlugin.lastGithubConnectionPat) {
-					fakePlugin.githubConnection = fakeConnection;
+					fakePlugin.remoteConnection = fakeConnection;
 					fakePlugin.lastGithubConnectionPat = fakePlugin.settings.pat;
 				}
 			},
@@ -165,7 +165,7 @@ describe('FitSettingTab - GitHub settings', () => {
 		await vi.advanceTimersByTimeAsync(0);  // Wait for async saveSettings
 
 		// Then: GitHubConnection created, placeholders updated
-		expect(fakePlugin.githubConnection).not.toBeNull();
+		expect(fakePlugin.remoteConnection).not.toBeNull();
 		expect(ownerInput.placeholder).toBe('owner-username');
 		expect(repoInput.placeholder).toBe('repo-name');
 
@@ -200,7 +200,7 @@ describe('FitSettingTab - GitHub settings', () => {
 			}
 		};
 		const fakePlugin: any = {
-			githubConnection: fakeConnection,
+			remoteConnection: fakeConnection,
 			settings: { ...EMPTY_SETTINGS, pat: 'ghp_test', owner: 'alice' },
 			saveSettings: async () => {},
 			fit: {
@@ -255,7 +255,7 @@ describe('FitSettingTab - GitHub settings', () => {
 			}
 		};
 		const fakePlugin: any = {
-			githubConnection: fakeConnection,
+			remoteConnection: fakeConnection,
 			settings: { ...EMPTY_SETTINGS, pat: 'ghp_test', owner: 'alice', repo: 'vault-repo' },
 			saveSettings: async () => {},
 			fit: {
@@ -284,7 +284,7 @@ describe('FitSettingTab - GitHub settings', () => {
 
 	it('should generate correct GitHub link for owner/repo/branch', async () => {
 		const fakePlugin: any = {
-			githubConnection: null,
+			remoteConnection: null,
 			settings: { owner: 'bob', repo: 'project-x', branch: 'feature-123' },
 			logger: mockLogger
 		};
@@ -308,7 +308,7 @@ describe('FitSettingTab - GitHub settings', () => {
 			}
 		};
 		const fakePlugin: any = {
-			githubConnection: fakeConnection,
+			remoteConnection: fakeConnection,
 			settings: { ...EMPTY_SETTINGS, pat: 'ghp_test', owner: 'alice', repo: 'nonexistent' },
 			saveSettings: async () => {},
 			fit: {
@@ -335,14 +335,14 @@ describe('FitSettingTab - GitHub settings', () => {
 		expect(settingTab.existingBranches).toEqual([]);
 	});
 
-	it('should enable authenticate button when githubConnection becomes available', async () => {
+	it('should enable authenticate button when remoteConnection becomes available', async () => {
 		const fakeConnection: any = {
 			getAuthenticatedUser: async () => ({ owner: 'alice', avatarUrl: 'http://example.com/avatar.png' }),
 			getAccessibleOwners: async () => ['alice'],
 			getReposForOwner: async () => []
 		};
 		const fakePlugin: any = {
-			githubConnection: null, // Starts with no connection
+			remoteConnection: null, // Starts with no connection
 			settings: { ...EMPTY_SETTINGS },
 			saveSettings: async () => {},
 			fit: { clearRemoteVault: () => {} },
@@ -360,8 +360,8 @@ describe('FitSettingTab - GitHub settings', () => {
 		// Verify: Button starts disabled (no connection)
 		expect(authenticateButton.disabled).toBe(true);
 
-		// When: githubConnection becomes available
-		fakePlugin.githubConnection = fakeConnection;
+		// When: remoteConnection becomes available
+		fakePlugin.remoteConnection = fakeConnection;
 		(settingTab as any).updateButtonStates();
 
 		// Then: Button is enabled
@@ -386,7 +386,7 @@ describe('FitSettingTab - GitHub settings', () => {
 				}
 			};
 			const fakePlugin: any = {
-				githubConnection: fakeConnection,
+				remoteConnection: fakeConnection,
 				settings: { ...EMPTY_SETTINGS, pat: 'ghp_test', owner: '' },
 				saveSettings: async () => {},
 				fit: { clearRemoteVault: () => {} },

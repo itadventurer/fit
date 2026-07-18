@@ -44,6 +44,7 @@ describe('FitSync', () => {
 
 	// Realistic settings that get passed through to RemoteGitHubVault
 	const testSettings = {
+		provider: 'github',
 		pat: 'fake-test-token',
 		owner: 'test-owner',
 		repo: 'test-repo',
