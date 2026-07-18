@@ -9,7 +9,9 @@
 import { FitSettings } from "@/fitSettings";
 import { RemoteConnection } from "@/remotes/remoteConnection";
 import { GitHubConnection } from "@/remotes/githubConnection";
+import { GitLabConnection } from "@/remotes/gitlabConnection";
 import { RemoteGitHubVault } from "@/remoteGitHubVault";
+import { RemoteGitLabVault } from "@/remoteGitLabVault";
 import { RemoteVault, RemoteProvider } from "@/vault";
 
 /**
@@ -37,7 +39,7 @@ export function createRemoteConnection(settings: FitSettings): RemoteConnection 
 		case "github":
 			return settings.pat ? new GitHubConnection(settings.pat) : null;
 		case "gitlab":
-			throw new Error("GitLab provider is not yet implemented");
+			return settings.pat ? new GitLabConnection(settings.pat, settings.gitlabBaseUrl) : null;
 	}
 }
 
@@ -55,6 +57,13 @@ export function createRemoteVault(settings: FitSettings): RemoteVault {
 				settings.deviceName,
 			);
 		case "gitlab":
-			throw new Error("GitLab provider is not yet implemented");
+			return new RemoteGitLabVault(
+				settings.pat,
+				settings.owner,
+				settings.repo,
+				settings.branch,
+				settings.deviceName,
+				settings.gitlabBaseUrl,
+			);
 	}
 }
