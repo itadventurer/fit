@@ -8,7 +8,7 @@
 
 ## Project
 
-FIT is an Obsidian plugin that syncs vault files to GitHub. It must run on both desktop and mobile (Obsidian's mobile environment has no Node.js).
+FIT is an Obsidian plugin that syncs vault files to GitHub or GitLab (including self-hosted GitLab). It must run on both desktop and mobile (Obsidian's mobile environment has no Node.js).
 
 Key docs:
 - **[docs/CONTRIBUTING.md](docs/CONTRIBUTING.md)** — setup, PR process, release workflow, roadmap and current milestone
