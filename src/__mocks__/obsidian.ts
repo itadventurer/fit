@@ -1,5 +1,9 @@
 import { vi } from 'vitest';
 
+// Mock of Obsidian's requestUrl. Tests that exercise HTTP inject their own client or
+// override this mock's implementation per-case.
+export const requestUrl = vi.fn();
+
 export const arrayBufferToBase64 = vi.fn((buffer: ArrayBuffer) => {
 	// Mock of Obsidian's native arrayBufferToBase64 function.
 	// Real implementation is in C++ and highly optimized.
