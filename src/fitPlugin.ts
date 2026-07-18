@@ -9,7 +9,8 @@ import { showFileChanges, showUnappliedConflicts } from '@/utils';
 import { fitLogger } from '@/logger';
 import { LocalStores, parseLocalStore } from '@/localStores';
 import { handleCriticalError } from '@/util/errorHandling';
-import { GitHubConnection } from '@/remotes/githubConnection';
+import { RemoteConnection } from '@/remotes/remoteConnection';
+import { connectionKey, createRemoteConnection } from '@/remotes/remoteFactory';
 import * as Encryption from "@/encryption";
 import { FitSettings, DEFAULT_SETTINGS, findNewFields } from '@/fitSettings';
 
@@ -49,14 +50,14 @@ export default class FitPlugin extends Plugin {
 	localStore: LocalStores;
 	fit: Fit;
 	fitSync: FitSync;
-	githubConnection: GitHubConnection | null;
+	remoteConnection: RemoteConnection | null;
 	autoSyncIntervalId: number | null;
 	fitPullRibbonIconEl: HTMLElement;
 	fitPushRibbonIconEl: HTMLElement;
 	fitSyncRibbonIconEl: HTMLElement;
 	logger = fitLogger; // Explicit reference to singleton for future refactoring
 	private activeSyncRequests = 0; // Track number of active sync attempts
-	private lastGithubConnectionPat: string | null = null; // Track PAT changes
+	private lastConnectionKey: string | null = null; // Track connection-relevant setting changes
 	private activeManualSyncRequests = 0; // Track number of active manual sync attempts
 	private currentSyncNotice: FitNotice | null = null; // The active sync notice (shared by concurrent requests)
 
@@ -444,9 +445,8 @@ export default class FitPlugin extends Plugin {
 
 			Encryption.init(this);
 
-			this.githubConnection = this.settings.pat
-				? new GitHubConnection(this.settings.pat)
-				: null;
+			this.remoteConnection = createRemoteConnection(this.settings);
+			this.lastConnectionKey = connectionKey(this.settings);
 			this.fit = new Fit(this.settings, this.localStore, this.app.vault, this.manifest.dir ?? undefined);
 			this.fitSync = new FitSync(this.fit, this.saveLocalStoreCallback);
 			this.settingTab = new FitSettingTab(this.app, this);
@@ -501,7 +501,7 @@ export default class FitPlugin extends Plugin {
 						obj[key] = Boolean(settings[key]);
 					}
 					else {
-						obj[key] = settings[key];
+						(obj as unknown as Record<string, unknown>)[key] = settings[key];
 					}
 				}
 				return obj;
@@ -554,15 +554,13 @@ export default class FitPlugin extends Plugin {
 		// sync settings to Fit class as well upon saving
 		this.fit.loadSettings(this.settings);
 
-		// Update GitHubConnection only when PAT changes
-		if (this.settings.pat !== this.lastGithubConnectionPat) {
-			if (this.settings.pat) {
-				this.githubConnection = new GitHubConnection(this.settings.pat);
-				this.lastGithubConnectionPat = this.settings.pat;
-			} else {
-				this.githubConnection = null;
-				this.lastGithubConnectionPat = null;
-			}
+		// Recreate the remote connection only when a connection-relevant setting changes
+		// (provider, GitLab base URL, or PAT). createRemoteConnection returns null when
+		// the provider has no credentials configured.
+		const key = connectionKey(this.settings);
+		if (key !== this.lastConnectionKey) {
+			this.remoteConnection = createRemoteConnection(this.settings);
+			this.lastConnectionKey = key;
 		}
 	}
 }

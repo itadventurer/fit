@@ -34,7 +34,7 @@ const KNOWN_OBSIDIAN_FILES: { label: string; path: string }[] = [
  *
  * Implementation notes:
  * - Owner/repo inputs use AbstractInputSuggest (mobile-friendly autocomplete)
- * - GitHubConnection provides repo discovery and branch listing
+ * - The remote connection provides repo discovery and branch listing
  * - Settings saves and branch fetching are debounced (500ms) to reduce API calls
  */
 export default class FitSettingTab extends PluginSettingTab {
@@ -72,10 +72,10 @@ export default class FitSettingTab extends PluginSettingTab {
 
 	/**
 	 * Update input placeholders to reflect current authentication state.
-	 * Call after authentication succeeds or when GitHubConnection becomes available.
+	 * Call after authentication succeeds or when the remote connection becomes available.
 	 */
 	private updatePlaceholders() {
-		const isAuthenticated = !!this.plugin.githubConnection;
+		const isAuthenticated = !!this.plugin.remoteConnection;
 
 		if (this.ownerInputComponent) {
 			this.ownerInputComponent.setPlaceholder(
@@ -114,10 +114,10 @@ export default class FitSettingTab extends PluginSettingTab {
 	 * Call this whenever PAT or authentication state changes.
 	 */
 	private updateButtonStates = () => {
-		const isAuthenticated = !!this.plugin.githubConnection;
+		const isAuthenticated = !!this.plugin.remoteConnection;
 
 		if (this.authenticateButtonComponent) {
-			this.authenticateButtonComponent.setDisabled(this.authenticating || !this.plugin.githubConnection);
+			this.authenticateButtonComponent.setDisabled(this.authenticating || !this.plugin.remoteConnection);
 		}
 
 		if (this.refreshButton) {
@@ -154,9 +154,9 @@ export default class FitSettingTab extends PluginSettingTab {
 		}
 		this.repoFetchDebounceTimer = setTimeout(async () => {
 			this.repoFetchDebounceTimer = null;
-			if (owner && this.plugin.githubConnection) {
+			if (owner && this.plugin.remoteConnection) {
 				try {
-					this.existingRepos = await this.plugin.githubConnection.getReposForOwner(owner);
+					this.existingRepos = await this.plugin.remoteConnection.getReposForOwner(owner);
 					if (this.repoSuggest) {
 						this.repoSuggest.updateSuggestions(this.existingRepos);
 					}
@@ -204,15 +204,15 @@ export default class FitSettingTab extends PluginSettingTab {
 		this.authUserAvatar.removeClass('empty');
 		this.authUserAvatar.addClass('cat');
 		try {
-			// Guard: githubConnection is null when no PAT configured
-			if (!this.plugin.githubConnection) {
+			// Guard: remoteConnection is null when no PAT configured
+			if (!this.plugin.remoteConnection) {
 				this.plugin.logger.log('[FitSettings] Cannot authenticate without PAT token');
 				this.authUserAvatar.removeClass('cat');
 				this.authUserAvatar.addClass('error');
 				this.authUserHandle.setText('Enter PAT token above');
 				return;
 			}
-			const {owner: authUser, avatarUrl} = await this.plugin.githubConnection.getAuthenticatedUser();
+			const {owner: authUser, avatarUrl} = await this.plugin.remoteConnection.getAuthenticatedUser();
 			this.authUserAvatar.removeClass('cat');
 			this.authUserAvatar.createEl('img', { attr: { src: avatarUrl } });
 
@@ -287,7 +287,7 @@ export default class FitSettingTab extends PluginSettingTab {
 				button
 					.setCta()
 					.setButtonText("Authenticate user")
-					.setDisabled(this.authenticating || !this.plugin.githubConnection)
+					.setDisabled(this.authenticating || !this.plugin.remoteConnection)
 					.onClick(async ()=>{
 						if (this.authenticating) return;
 						await this.handleUserFetch();
@@ -306,9 +306,9 @@ export default class FitSettingTab extends PluginSettingTab {
 		this.authUserHandle = this.authUserSetting.nameEl.createEl('span', {cls: 'fit-github-handle'});
 		this.authUserHandle.setText("Unauthenticated");
 
-		// Try to get authenticated user info from GitHubConnection (cached)
-		if (this.plugin.githubConnection) {
-			this.plugin.githubConnection.getAuthenticatedUser().then(({owner, avatarUrl}) => {
+		// Try to get authenticated user info from the remote connection (cached)
+		if (this.plugin.remoteConnection) {
+			this.plugin.remoteConnection.getAuthenticatedUser().then(({owner, avatarUrl}) => {
 				this.authUserAvatar.removeClass('empty');
 				this.authUserAvatar.empty();
 				this.authUserAvatar.createEl('img', { attr: { src: avatarUrl } });
@@ -366,7 +366,7 @@ export default class FitSettingTab extends PluginSettingTab {
 
 	repoInfoBlock = async () => {
 		const {containerEl} = this;
-		const isAuthenticated = !!this.plugin.githubConnection;
+		const isAuthenticated = !!this.plugin.remoteConnection;
 		new Setting(containerEl).setHeading().setName("Repository info")
 			.setDesc(isAuthenticated
 				? "Suggestions populate automatically when authenticated. Click refresh to update the lists."
@@ -420,7 +420,7 @@ export default class FitSettingTab extends PluginSettingTab {
 						}
 
 						// If authenticated, debounced fetch repos for the new owner
-						if (value && this.plugin.githubConnection) {
+						if (value && this.plugin.remoteConnection) {
 							this.debouncedFetchReposForOwner(value);
 						}
 					}
@@ -1095,15 +1095,15 @@ export default class FitSettingTab extends PluginSettingTab {
 		const link_el = containerEl.querySelector('.link-desc') as HTMLElement;
 
 		if (refreshFrom === "repo(0)") {
-			// Guard: Cannot fetch from API without githubConnection
-			if (!this.plugin.githubConnection) {
+			// Guard: Cannot fetch from API without remoteConnection
+			if (!this.plugin.remoteConnection) {
 				this.plugin.logger.log('[FitSettings] Cannot refresh repos without PAT token');
 				return;
 			}
 
 			// Fetch owners and update owner suggestions
 			try {
-				this.suggestedOwners = await this.plugin.githubConnection.getAccessibleOwners();
+				this.suggestedOwners = await this.plugin.remoteConnection.getAccessibleOwners();
 				if (this.ownerSuggest) {
 					this.ownerSuggest.updateSuggestions(this.suggestedOwners);
 				}
@@ -1119,7 +1119,7 @@ export default class FitSettingTab extends PluginSettingTab {
 			// Fetch repos for current owner and update repo suggestions
 			if (this.plugin.settings.owner) {
 				try {
-					this.existingRepos = await this.plugin.githubConnection.getReposForOwner(this.plugin.settings.owner);
+					this.existingRepos = await this.plugin.remoteConnection.getReposForOwner(this.plugin.settings.owner);
 				} catch (error) {
 					const errorMsg = error instanceof Error ? error.message : String(error);
 					this.plugin.logger.log(`[FitSettings] Could not fetch repos for owner '${this.plugin.settings.owner}': ${errorMsg}`, { error });
@@ -1134,8 +1134,8 @@ export default class FitSettingTab extends PluginSettingTab {
 		}
 
 		if (refreshFrom === "branch(1)" || refreshFrom === "repo(0)") {
-			// Guard: Cannot fetch from API without githubConnection
-			if (!this.plugin.githubConnection) {
+			// Guard: Cannot fetch from API without remoteConnection
+			if (!this.plugin.remoteConnection) {
 				this.plugin.logger.log('[FitSettings] Cannot refresh branches without PAT token');
 				branch_dropdown.empty();
 				this.existingBranches = [];
@@ -1149,7 +1149,7 @@ export default class FitSettingTab extends PluginSettingTab {
 				const repoAtCall = this.plugin.settings.repo;
 
 				try {
-					const latestBranches = await this.plugin.githubConnection.getBranches(ownerAtCall, repoAtCall);
+					const latestBranches = await this.plugin.remoteConnection.getBranches(ownerAtCall, repoAtCall);
 
 					// Guard: owner or repo changed while the API request was in-flight — discard stale result
 					if (ownerAtCall !== this.plugin.settings.owner || repoAtCall !== this.plugin.settings.repo) {

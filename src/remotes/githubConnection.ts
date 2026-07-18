@@ -8,31 +8,17 @@
  * This class solves the chicken-and-egg problem where settings UI needs
  * to authenticate and fetch repos BEFORE having owner/repo/branch configured.
  *
- * TODO: Future - Extract RemoteConnection interface when adding GitLab/Gitea support
- * TODO: Future - Extract IVaultApiClient interface for RemoteVault abstraction
+ * Implements the provider-agnostic RemoteConnection contract (see remoteConnection.ts),
+ * alongside GitHub-only extras (getOctokit/getHeaders) used by RemoteGitHubVault.
  */
 
 import { Octokit } from "@octokit/core";
 import { retry } from "@octokit/plugin-retry";
 import { VaultError } from "../vault";
+import { AuthenticatedUser, RemoteConnection } from "./remoteConnection";
 
-/**
- * Authenticated user information from GitHub
- */
-export interface AuthenticatedUser {
-	owner: string;      // GitHub username/login
-	avatarUrl: string;  // Avatar URL
-}
-
-/**
- * Configuration errors - thrown when connection is not properly configured
- */
-export class ConnectionConfigError extends Error {
-	constructor(message: string) {
-		super(message);
-		this.name = 'ConnectionConfigError';
-	}
-}
+export type { AuthenticatedUser } from "./remoteConnection";
+export { ConnectionConfigError } from "./remoteConnection";
 
 /**
  * GitHub connection manager.
@@ -43,7 +29,7 @@ export class ConnectionConfigError extends Error {
  *   const user = await conn.getAuthenticatedUser();
  *   const repos = await conn.getReposForOwner(user.owner);
  */
-export class GitHubConnection {
+export class GitHubConnection implements RemoteConnection {
 	private octokit: Octokit;
 	private pat: string;
 	private headers: {[k: string]: string};

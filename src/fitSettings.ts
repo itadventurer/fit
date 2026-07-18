@@ -1,3 +1,5 @@
+import { RemoteProvider } from "./vault";
+
 // V1: only "replace" supported. V2 will add "array-merge" | "fields".
 export type ObsidianSyncStrategy = "replace";
 
@@ -24,13 +26,11 @@ export function findNewFields(knownFields: string[], currentFields: string[]): s
 }
 
 export interface FitSettings {
-	// TODO: When adding support for multiple remote providers (GitLab, Gitea),
-	// consider using a discriminated union structure:
-	// remote: { provider: "github", pat: string, owner: string, ... }
-	//       | { provider: "gitlab", token: string, project: string, ... }
-	//       | { provider: "gitea", token: string, owner: string, ... }
-	// This would allow type-safe, provider-specific settings.
-	// See RemoteVaultProvider type in src/vault.ts for provider enum.
+	// Remote git host. The pat/owner/repo/branch fields below are shared across providers:
+	// for GitHub owner=login and repo=repo name; for GitLab owner=namespace path and
+	// repo=project name. gitlabBaseUrl is only read when provider === "gitlab".
+	provider: RemoteProvider;
+	gitlabBaseUrl: string;   // Base URL of the GitLab instance (e.g. https://gitlab.com or a self-hosted host)
 	encryptionPassword: string;
 	pat: string;
 	owner: string;       // Owner of the repo (may differ from authenticated user for contributor repos)
@@ -48,6 +48,8 @@ export interface FitSettings {
 }
 
 export const DEFAULT_SETTINGS: FitSettings = {
+	provider: "github",
+	gitlabBaseUrl: "https://gitlab.com",
 	encryptionPassword: "",
 	pat: "",
 	owner: "",

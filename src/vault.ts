@@ -6,9 +6,18 @@
  * (Obsidian vault) or remotely (GitHub repository, GitLab, etc.).
  */
 
+import { LocalStores } from "./localStores";
 import { FileChange, FileStates } from "./util/changeTracking";
 import { FileContent } from "./util/contentEncoding";
 import { CommitSha, TreeSha } from "./util/hashing";
+
+/**
+ * Remote git hosting provider.
+ *
+ * Selects which connection/vault implementation backs the remote side of a sync.
+ * "github" is the original provider; "gitlab" is added incrementally.
+ */
+export type RemoteProvider = "github" | "gitlab";
 
 /** Discriminated return types for readFromSource() based on vault category */
 type VaultReadResultMap = {
@@ -236,4 +245,25 @@ export interface IVault<T extends VaultCategory> {
 	 * @returns true if this vault implementation can reliably track the path
 	 */
 	shouldTrackState(path: string): boolean;
+}
+
+/**
+ * Remote-specific vault interface.
+ *
+ * Extends IVault with operations that only apply to remote git hosts and are called
+ * by Fit/FitSync regardless of provider:
+ * - readFromSource accepts an optional ignoreCache flag to force a fresh remote fetch
+ *   (the settings UI uses this to re-check remote state on demand)
+ * - clear() empties the remote branch to an empty tree (reset-remote flow)
+ *
+ * Concrete implementations: RemoteGitHubVault, RemoteGitLabVault.
+ */
+export interface RemoteVault extends IVault<"remote"> {
+	readFromSource(ignoreCache?: boolean): Promise<VaultReadResult<"remote">>;
+	clear(): Promise<LocalStores | null>;
+
+	// Remote target the vault points at (owner + repo + branch).
+	getOwner(): string;
+	getRepo(): string;
+	getBranch(): string;
 }

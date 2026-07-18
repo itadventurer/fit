@@ -2,7 +2,7 @@
  * Sync Coordinator and State Manager
  *
  * This module coordinates access to both local vault (LocalVault) and remote repository
- * (RemoteGitHubVault), and maintains sync state (cached SHAs for change detection).
+ * (RemoteVault: GitHub or GitLab), and maintains sync state (cached SHAs for change detection).
  */
 
 import { LocalStores } from "@/localStores";
@@ -10,7 +10,8 @@ import { FitSettings, ObsidianSyncRules } from "@/fitSettings";
 import { FileChange, FileStates, compareFileStates } from "./util/changeTracking";
 import { Vault } from "obsidian";
 import { LocalVault } from "./localVault";
-import { RemoteGitHubVault } from "./remoteGitHubVault";
+import { RemoteVault } from "./vault";
+import { createRemoteVault } from "./remotes/remoteFactory";
 import { fitLogger } from "./logger";
 import { CommitSha } from "./util/hashing";
 
@@ -35,7 +36,7 @@ export const OBSIDIAN_NEEDS_MERGE = new Set([
  *
  * Bridges two vault implementations:
  * - **LocalVault**: Obsidian vault file operations
- * - **RemoteGitHubVault**: GitHub repository operations
+ * - **RemoteVault**: GitHub or GitLab repository operations
  *
  * Maintains sync state for efficient change detection.
  * All vault operations throw VaultError on failure (network, auth, remote not found).
@@ -54,7 +55,7 @@ export class Fit {
 	protectedPathShas: FileStates;          // Remote SHAs for paths excluded by shouldSyncPath (dedup cache)
 	obsidianSyncRules: ObsidianSyncRules;
 	localVault: LocalVault;                 // Local vault (tracks local file state)
-	remoteVault: RemoteGitHubVault;
+	remoteVault: RemoteVault;
 	private ownDataPath: string | null = null; // e.g. ".obsidian/plugins/fit/data.json"
 
 
@@ -91,13 +92,7 @@ export class Fit {
 			return;
 		}
 
-		this.remoteVault = new RemoteGitHubVault(
-			setting.pat,
-			setting.owner,
-			setting.repo,
-			setting.branch,
-			setting.deviceName
-		);
+		this.remoteVault = createRemoteVault(setting);
 	}
 
 	/**
@@ -105,7 +100,7 @@ export class Fit {
 	 * Call this on authentication failure to allow re-creation on next attempt.
 	 */
 	clearRemoteVault() {
-		this.remoteVault = undefined as unknown as RemoteGitHubVault;
+		this.remoteVault = undefined as unknown as RemoteVault;
 	}
 
 	loadLocalStore(localStore: LocalStores) {
